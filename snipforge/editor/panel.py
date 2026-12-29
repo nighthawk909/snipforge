@@ -35,7 +35,7 @@ from .fill_controls import FillControls
 from .layers import LayersList
 from .quick_tiles import QuickStyles, QuickStyleTile, SavedStyleTile
 from .stamps import STAMPS, stamp_icon
-from .style import COLOR_NAMES, STRENGTH_KINDS, STYLE_FIELDS, Style, line_style
+from .style import COLOR_NAMES, STRENGTH_KINDS, STYLE_FIELDS, Style, has_border, line_style
 from .text_color_controls import TextColorControls
 from .variant_controls import (
     ArrowControls,
@@ -77,9 +77,10 @@ HINTS = {
     "move": "Drag over the part to move. Then drag the piece where you want it: where it was is filled in from "
             "what's around it.",
 }
-SWITCHES = ("tail", "open_head", "curve", "box", "fill", "rounded", "outline", "shadow")
+SWITCHES = ("tail", "open_head", "curve", "box", "fill", "border", "rounded", "outline", "shadow")
 SWITCH_LABELS = {"tail": "Pointer", "open_head": "Open head", "curve": "Curved", "box": "Box, not a stroke",
-                 "fill": "Fill", "rounded": "Rounded corners", "outline": "Outline", "shadow": "Shadow"}
+                 "fill": "Fill", "border": "Border", "rounded": "Rounded corners", "outline": "Outline",
+                 "shadow": "Shadow"}
 LINE_STYLES = (("solid", "Solid"), ("dashed", "Dashed"), ("dotted", "Dotted"))
 LINE_CHANGES = {"solid": {"dash": False, "dotted": False}, "dashed": {"dash": True, "dotted": False},
                 "dotted": {"dash": True, "dotted": True}}  # dotted keeps dash: older versions draw dashes
@@ -741,6 +742,7 @@ class PropertiesPanel(QScrollArea):
         self._next_numbering = next_numbering
         self._selected_count = (1 if has_selection else 0) if selected_count is None else selected_count
         fields = STYLE_FIELDS.get(kind, ()) if style else ()
+        lined = "border" not in fields or has_border(style)  # else there's no line to size or dash
         self._title.setText(TITLES.get(kind, kind.title()))
         self._chip.setVisible(has_selection)
         self._hint.setText("" if has_selection else HINTS.get(kind, "").format(alt=alt_key()))
@@ -749,7 +751,7 @@ class PropertiesPanel(QScrollArea):
             "quick": bool(fields) and self._quick.worth_showing(kind, has_selection), "shape": "shape" in fields,
             "arrow": "heads" in fields, "numbering": "numbering" in fields,
             "stamp": "stamp" in fields,
-            "color": "color" in fields, "size": "width" in fields, "text": "font_size" in fields,
+            "color": "color" in fields, "size": "width" in fields and lined, "text": "font_size" in fields,
             "fill": "fill_color" in fields and bool(style and style.fill),
             "effects": any(f in fields for f in (*SWITCHES, "dash")), "crop": kind == "crop",
             "image": kind == "select", "dim": "dim" in fields, "look": "opacity" in fields,
@@ -762,7 +764,7 @@ class PropertiesPanel(QScrollArea):
             box.setVisible(show[name])
         for key in SWITCHES:
             self._switches[key].parentWidget().setVisible(key in fields)
-        self._line_row.setVisible("dash" in fields)
+        self._line_row.setVisible("dash" in fields and lined)
         self._fill.set_noun("background" if kind == "text" else "fill")
         self._switches["fill"].property("rowLabel").setText(
             {"text": "Background", "callout": "Filled"}.get(kind, "Fill"))
@@ -794,6 +796,7 @@ class PropertiesPanel(QScrollArea):
         self._font.setValue(int(style.font_size))
         for key in SWITCHES:
             self._switches[key].setChecked(bool(getattr(style, key)))
+        self._switches["border"].setChecked(has_border(style))
         self._line_loaded = line_style(style)
         self._line.set_value(self._line_loaded)
         self._fill.load(self._kind, style)

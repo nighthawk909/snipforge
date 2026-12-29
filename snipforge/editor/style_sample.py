@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 
 from .items import fill_ink, make_pen, readable_on
 from .stamps import renderer
-from .style import Style, fill_qcolor
+from .style import Style, fill_qcolor, has_border
 
 MAX_PEN = 5.0  # thicker lines are drawn this thick, so the sample still fits its tile
 
@@ -64,7 +64,13 @@ def _paint(p: QPainter, rect: QRectF, kind: str, style: Style, background: QColo
         box = rect.adjusted(4, 4, -4, -4)
         p.setBrush(fill_qcolor(kind, style) if style.fill else Qt.NoBrush)
         shape = (lambda: p.drawRoundedRect(box, 2, 2)) if kind == "rect" else (lambda: p.drawEllipse(box))
-        _cased(p, _pen(style), background, shape)
+        if has_border(style):
+            _cased(p, _pen(style), background, shape)
+        else:  # a hairline only where the fill would vanish on the tile
+            faint = abs(_lightness(p.brush().color()) - _lightness(background)) < 60
+            edge = QColor("#1c1c1e") if _lightness(background) > 128 else QColor("#f2f2f7")
+            p.setPen(QPen(edge, 1) if faint else Qt.NoPen)
+            shape()
     elif kind in ("pen", "highlight"):
         path = QPainterPath(QPointF(rect.left() + 4, rect.center().y() + 4))
         path.cubicTo(QPointF(rect.left() + rect.width() * 0.35, rect.top()),

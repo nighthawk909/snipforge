@@ -24,7 +24,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsItem
 
 from ..fonts import ui_font
-from .style import LOOK_KINDS, USUAL_CORNER, USUAL_DIM, USUAL_OPACITY, Style, fill_opacity, fill_qcolor
+from .style import LOOK_KINDS, USUAL_CORNER, USUAL_DIM, USUAL_OPACITY, Style, fill_opacity, fill_qcolor, has_border
 
 FLAGS = QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemIsSelectable
 HIT_SLOP = 8.0
@@ -359,7 +359,7 @@ class _OutlineShape(BoxItem):
 
     def paint(self, p: QPainter, _opt, _widget=None) -> None:
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(style_pen(self.style))
+        p.setPen(style_pen(self.style) if has_border(self.style) else Qt.NoPen)
         p.setBrush(fill_qcolor(self.kind, self.style) if self.style.fill else Qt.NoBrush)
         p.drawPath(self._outline())
 

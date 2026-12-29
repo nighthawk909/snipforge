@@ -32,7 +32,16 @@ from .handles import HandleOverlay, OwnRubberBand
 from .image_ops import ImageGeometry
 from .items import Annotation, EffectItem
 from .mini_toolbar import MiniToolbar
-from .style import DEFAULT_TOOL_STYLES, LOOK_FIELDS, LOOK_KINDS, STYLE_FIELDS, VERSION_3_KINDS, Style, needs_version_3
+from .style import (
+    DEFAULT_TOOL_STYLES,
+    LOOK_FIELDS,
+    LOOK_KINDS,
+    STYLE_FIELDS,
+    VERSION_3_KINDS,
+    Style,
+    border_changes,
+    needs_version_3,
+)
 from .text_items import EditableText, TextItem
 
 DUPLICATE_OFFSET = 16.0
@@ -237,19 +246,20 @@ class Canvas(KeyboardMixin, InputMixin, PanMixin, DrawMixin, ClipboardMixin, Pic
     def apply_style(self, **changes) -> None:
         selected = self.selected_annotations()
 
-        def own(kind: str) -> dict:
-            """The changes `kind` takes: what hides the snip never takes opacity or rotation."""
-            return changes if kind in LOOK_KINDS else {k: v for k, v in changes.items() if k not in LOOK_FIELDS}
+        def own(kind: str, style: Style) -> dict:
+            """The changes `kind` in `style` takes: what hides the snip never takes opacity or rotation."""
+            mine = changes if kind in LOOK_KINDS else {k: v for k, v in changes.items() if k not in LOOK_FIELDS}
+            return border_changes(kind, style, mine)
 
         for kind in {i.kind for i in selected} or {self.tool}:
-            if kind in self.tool_styles and own(kind):
-                self.tool_styles[kind] = self.tool_styles[kind].with_changes(**own(kind))
+            if kind in self.tool_styles and (mine := own(kind, self.tool_styles[kind])):
+                self.tool_styles[kind] = self.tool_styles[kind].with_changes(**mine)
         editing = self.editing_text_item()
         editing_owner = editing.owner() if editing is not None else None
         renumbered = self.numbers_in(changes["numbering"], selected) if "numbering" in changes else {}
         records = []
         for item in selected:
-            mine = own(item.kind)
+            mine = own(item.kind, item.style)
             if not mine:
                 continue
             if item is editing_owner or getattr(item, "is_new", False):

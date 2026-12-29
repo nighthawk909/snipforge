@@ -68,7 +68,7 @@ hide a piece and a lock to keep one where it is. Everything you add stays editab
 |---|---|---|
 | Select / move | V | click anything to select it with any tool; drag selected items to move them |
 | Arrow, line | A, L | Shift snaps to 45°; heads at the end, the start or both, filled or open; **Curved** adds a bend you drag |
-| Rectangle, ellipse | R, E | outline or filled, solid or dashed; the rectangle can be a box with corners you round, a diamond, a triangle or a star |
+| Rectangle, ellipse | R, E | outline or filled, with or without a **Border**, solid or dashed; the rectangle can be a box with corners you round, a diamond, a triangle or a star |
 | Text | T | plain or on a colored background; any font, bold, italic, underline, left/center/right, and an **Outline** so it reads on any background |
 | Callout | K | text in a bubble, box, ellipse or pill, with a pointer you can aim; the same fonts and alignment |
 | Stamp | I | check, cross, warning, info, star, thumbs up, mouse pointer and more, **your own pictures** (Add your own…), or **App name and date**: text saying which app or window the snip came from and when |

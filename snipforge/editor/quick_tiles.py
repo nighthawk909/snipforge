@@ -20,7 +20,16 @@ from .. import theme
 from . import saved_styles
 from .items import readable_on
 from .quick_styles import QUICK_STYLES, QuickStyle, changes_for
-from .style import COLOR_NAMES, STRENGTH_KINDS, USUAL_CORNER, USUAL_DIM, USUAL_OPACITY, Style, usual_align
+from .style import (
+    COLOR_NAMES,
+    STRENGTH_KINDS,
+    USUAL_CORNER,
+    USUAL_DIM,
+    USUAL_OPACITY,
+    Style,
+    has_border,
+    usual_align,
+)
 from .style_sample import paint_sample
 
 COLUMNS = 4
@@ -113,7 +122,9 @@ def describe(kind: str, style: Style) -> str:
         parts.append(style.badge)
     if found.get("box"):
         parts.append("box")
-    if "width" in found:
+    if "border" in found and not has_border(style):
+        parts.append("no border")
+    elif "width" in found:
         parts.append(f"strength {round(style.width)}" if kind in STRENGTH_KINDS else f"{round(style.width)} px")
     if "font_size" in found:
         parts.append(f"{style.font_size} pt")
@@ -131,7 +142,7 @@ def describe(kind: str, style: Style) -> str:
         fill = COLOR_NAMES.get(style.fill_color.lower(), style.fill_color.upper()) if style.fill_color else ""
         opacity = f"{style.fill_opacity}%" if style.fill_opacity != USUAL_OPACITY else ""
         parts.append(" ".join(["filled", fill, opacity]).strip())
-    if found.get("dash"):
+    if found.get("dash") and has_border(style):
         parts.append("dotted" if found.get("dotted") else "dashed")
     if found.get("shadow"):
         parts.append("shadow")

@@ -13,8 +13,10 @@ class QuickStyle:
     fill_on: bool  # filled shapes and callouts; outline otherwise
 
     def changes(self) -> dict:
-        """Its exact look: a fill color or opacity you'd set goes back to the usual."""
-        return {"color": self.color, "fill": self.fill_on, "fill_color": "", "fill_opacity": USUAL_OPACITY}
+        """Its exact look: a fill color or opacity you'd set goes back to the usual, and
+        a border you took off comes back."""
+        return {"color": self.color, "fill": self.fill_on, "fill_color": "", "fill_opacity": USUAL_OPACITY,
+                "border": True}
 
 
 QUICK_STYLES: tuple[QuickStyle, ...] = (

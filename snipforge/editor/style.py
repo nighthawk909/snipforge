@@ -104,6 +104,7 @@ class Style:
     opacity: int = 100       # any markup: how solid it is, in percent
     rotation: int = 0        # any markup: degrees clockwise, about its middle
     text_color: str = ""     # callouts: "" = dark or white, whichever reads on the fill
+    border: bool = True      # rectangles and ellipses: False draws only the fill (see has_border)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -144,8 +145,9 @@ TEXT_FORMAT = ("font_family", "align", "italic", "underline")
 _STYLE_FIELDS: dict[str, tuple[str, ...]] = {
     "arrow": ("heads", "open_head", "curve", "color", "width", "dash", "dotted", "shadow"),
     "line": ("curve", "color", "width", "dash", "dotted", "shadow"),
-    "rect": ("shape", "corner", "color", "width", "dash", "dotted", "fill", "fill_color", "fill_opacity", "shadow"),
-    "ellipse": ("color", "width", "dash", "dotted", "fill", "fill_color", "fill_opacity", "shadow"),
+    "rect": ("shape", "corner", "color", "width", "dash", "dotted", "fill", "fill_color", "fill_opacity",
+             "border", "shadow"),
+    "ellipse": ("color", "width", "dash", "dotted", "fill", "fill_color", "fill_opacity", "border", "shadow"),
     "pen": ("color", "width", "shadow"),
     "highlight": ("box", "color", "width"),
     "highlight_box": ("color",),
@@ -169,7 +171,7 @@ VERSION_3_KINDS = {"highlight_box"}  # kinds older SnipForges can't draw
 VERSION_3_DEFAULTS = {"heads": "end", "open_head": False, "curve": False, "corner": USUAL_CORNER, "numbering": "digits",
                       "badge": "circle", "box": False, "font_family": "", "align": "", "italic": False,
                       "underline": False, "outline": False, "rounded": False, "dim": USUAL_DIM, "opacity": 100,
-                      "rotation": 0, "text_color": ""}
+                      "rotation": 0, "text_color": "", "border": True}
 
 
 def needs_version_3(style: dict, kind: str | None = None) -> bool:
@@ -201,6 +203,22 @@ STRENGTH_KINDS = {"pixelate", "blur"}  # 'width' means redaction strength for th
 def line_style(style: Style) -> str:
     """"solid", "dashed" or "dotted"."""
     return ("dotted" if style.dotted else "dashed") if style.dash else "solid"
+
+
+def has_border(style: Style) -> bool:
+    """Whether a shape's border is drawn. A hollow shape always has one: without it there'd be nothing to see."""
+    return style.border or not style.fill
+
+
+def border_changes(kind: str, style: Style, changes: dict) -> dict:
+    """`changes` as `kind` in `style` takes them: only shapes have a border to take off, and one never ends
+    up with neither border nor fill. Taking the border off fills it; emptying it brings the border back."""
+    if "border" not in STYLE_FIELDS.get(kind, ()):
+        return {k: v for k, v in changes.items() if k != "border"}
+    after = style.with_changes(**changes)
+    if after.border or after.fill:
+        return changes
+    return {**changes, "fill": True} if changes.get("border") is False else {**changes, "border": True}
 
 
 def usual_fill_opacity(kind: str) -> int:
