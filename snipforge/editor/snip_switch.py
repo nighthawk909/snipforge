@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
+from .. import wording
 from . import colors
 from .canvas import Canvas, UnsupportedDocument
 from .chrome import RECENT_COUNT
@@ -35,7 +36,7 @@ class OpenSnip:
 class SwitchMixin:
     """For EditorWindow. Uses its `canvas`, `_entry`, `_autosave_enabled`, `_export_path`, `_library`,
     `_canvases` (a QStackedWidget), `_autosave` (timer), `panel`, `tray`, `commands`,
-    `_on_open_entry`, `_on_left_snip` and the refresh methods."""
+    `_on_open_entry`, `_on_left_snip`, `_on_trashed_snip` and the refresh methods."""
 
     def _start_switching(self) -> None:
         self._kept: OrderedDict[str, OpenSnip] = OrderedDict()
@@ -106,6 +107,60 @@ class SwitchMixin:
         at = ids.index(self.entry_id()) + (1 if older else -1)
         if 0 <= at < len(ids) and self._on_open_entry:
             self._on_open_entry(ids[at])
+
+    def trash_snip(self, entry_id: str) -> None:
+        """A Recent snip's trash button: it goes to the Recycle Bin, and the app tells every editor
+        (this one too: snips_gone) and the Library."""
+        entry = self._library.get(entry_id)
+        if entry is not None and not self._library.move_to_trash(entry):  # None: already gone
+            self.statusBar().showMessage(f"Couldn't move that snip to the {wording.trash()}. Try again.", 8000)
+            return
+        if self._on_trashed_snip:
+            self._on_trashed_snip(entry_id)
+        else:
+            self.snips_gone([entry_id])
+        self.statusBar().showMessage(f"Moved to the {wording.trash()}", 3000)
+
+    def snips_gone(self, entry_ids, elsewhere=frozenset()) -> None:
+        """These snips went to the Recycle Bin, from Recent or the Library. If one is on show, the next
+        older snip (or else the next newer) takes its place, without bringing this window forward;
+        with none to show, the editor closes. `elsewhere`: snips other editors have, left to them."""
+        gone, shown = set(entry_ids), self.entry_id()
+        for entry_id in gone - {shown}:
+            self._forget_snip(entry_id)
+        if shown in gone:
+            self.canvas.commit_text()  # finish what's under way, so nothing tries to save it later
+            self.canvas.apply_crop()
+            self._autosave.stop()
+            self._current.dirty = False
+            if not self._show_neighbor(shown, elsewhere):
+                self._autosave_enabled = False  # closing mustn't try to save it
+                self.close()
+                return
+            self._forget_snip(shown)
+        self._refresh_recent()
+
+    def _show_neighbor(self, entry_id: str, elsewhere) -> bool:
+        """Show the nearest older snip, or else the nearest newer, that can be opened here."""
+        entries = [e for e in self._library.entries() if e.id not in elsewhere]  # newest first
+        older = [e for e in entries if e.id < entry_id]
+        newer = [e for e in reversed(entries) if e.id > entry_id]
+        for entry in older + newer:
+            if self.switch_to(entry.id):
+                return True
+            try:
+                image, document = self._library.load_image(entry), self._library.load_document(entry)
+            except OSError as exc:  # its markup unreadable, too
+                log.warning("Couldn't show snip %s next: %s", entry.id, exc)
+                continue
+            if self.show_snip(image, entry, document):
+                return True
+        return False
+
+    def _forget_snip(self, entry_id: str) -> None:
+        snip = self._kept.pop(entry_id, None)
+        if snip is not None:
+            self._drop_canvas(snip)
 
     def _activate(self, snip: OpenSnip) -> None:
         if snip is self._current:
@@ -182,8 +237,11 @@ class SwitchMixin:
             if old is self._current or not self._save_kept(old):
                 continue  # one whose changes aren't in the Library yet stays until they are
             del self._kept[entry_id]
-            self._canvases.removeWidget(old.canvas)
-            old.canvas.deleteLater()
+            self._drop_canvas(old)
+
+    def _drop_canvas(self, snip: OpenSnip) -> None:
+        self._canvases.removeWidget(snip.canvas)
+        snip.canvas.deleteLater()
 
     def _show_snip_state(self) -> None:
         self._update_title()

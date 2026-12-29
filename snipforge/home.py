@@ -57,11 +57,12 @@ def _stamp(path, ns: bool):
 
 class HomeWindow(QMainWindow):
     def __init__(self, library: Library, on_new_snip, on_open_entry, indexer=None, on_settings=None,
-                 on_combine=None) -> None:
+                 on_combine=None, on_trashed=None) -> None:
         """`on_combine(ids, window)`: combine these snips (offered when two or more are selected)."""
         super().__init__()
         self._library = library
         self._on_open_entry = on_open_entry
+        self._on_trashed = on_trashed  # (ids): these snips went to the Recycle Bin
         self._on_combine = on_combine
         self._on_settings = on_settings
         self._indexer = indexer
@@ -177,6 +178,8 @@ class HomeWindow(QMainWindow):
         self.grid.customContextMenuRequested.connect(self._context_menu)
         self.grid.delegate.favorite_clicked.connect(self.toggle_favorite)
         self.grid.delegate.copy_clicked.connect(self._copy)
+        # Queued: it may ask first, and it rebuilds the grid, which is still handling the click.
+        self.grid.delegate.trash_clicked.connect(self._trash_one, Qt.QueuedConnection)
         self._stack.addWidget(self.grid)
         empty = QWidget()
         empty_col = QVBoxLayout(empty)
@@ -525,6 +528,10 @@ class HomeWindow(QMainWindow):
             return
         QGuiApplication.clipboard().setImage(image)
 
+    def _trash_one(self, entry_id: str) -> None:
+        """A card's trash button: that snip only, whatever is selected."""
+        self._trash([entry_id])
+
     def _trash(self, ids: list[str]) -> None:
         if not ids:
             return
@@ -543,6 +550,8 @@ class HomeWindow(QMainWindow):
                                 "Close any editor showing them and try again.")
         self._items = [i for i in self._items if i.entry.id not in gone]
         self._after_change()
+        if gone and self._on_trashed is not None:
+            self._on_trashed(sorted(gone))
 
     def _trash_question(self, ids: list[str]) -> str | None:
         """What to ask before moving these to the Recycle Bin: many at once, or

@@ -72,7 +72,8 @@ def load_tool_styles(settings: QSettings) -> dict[str, Style]:
 class EditorWindow(SwitchMixin, QMainWindow):
     def __init__(self, image: QImage, library: Library, entry: Entry | None, document: dict | None = None,
                  on_new_snip=None, on_open_entry=None, on_pin=None, autosave: bool = True,
-                 on_open_library=None, on_combine=None, on_left_snip=None) -> None:
+                 on_open_library=None, on_combine=None, on_left_snip=None,
+                 on_trashed_snip=None) -> None:
         super().__init__()
         self._library, self._entry = library, entry
         self._autosave_enabled = autosave and entry is not None
@@ -81,6 +82,7 @@ class EditorWindow(SwitchMixin, QMainWindow):
         self._on_open_library = on_open_library
         self._on_combine = on_combine  # (this snip's id, this window): put it together with others
         self._on_left_snip = on_left_snip  # (entry): a snip was saved as another took its place
+        self._on_trashed_snip = on_trashed_snip  # (its id): a snip went to the Recycle Bin from Recent
         self._settings = app_settings()
         self._export_path: Path | None = None
 
@@ -137,6 +139,7 @@ class EditorWindow(SwitchMixin, QMainWindow):
             lambda kind: self.statusBar().showMessage(f"Saved as a quick style for {TOOL_NAMES.get(kind, kind)}", 3000))
         self.panel.editing_done.connect(lambda: self.canvas.setFocus())
         self.tray.open_entry.connect(self._open_entry)
+        self.tray.trash_entry.connect(self.trash_snip)
         self.tray.open_library.connect(self._open_library)
         self.tray.library_button.setVisible(self._on_open_library is not None)
         if self._autosave_enabled:

@@ -207,3 +207,26 @@ def test_a_briefly_locked_meta_file_keeps_what_was_shown(home, lib, monkeypatch)
     home.update_entry(entry.id)
     item = next(i for i in home._items if i.entry.id == entry.id)
     assert item.meta.app == "Outlook" and item.meta.tags == ("finance",)  # not wiped to defaults
+
+
+def test_a_cards_trash_button_moves_just_that_snip(home, lib, monkeypatch):
+    from PySide6.QtTest import QTest
+    moved = []
+    monkeypatch.setattr(lib, "move_to_trash", lambda entry: moved.append(entry.id) or True)
+    home.show()
+    QApplication.processEvents()
+    home.grid.setCurrentIndex(card_index(home, "Sprint board"))  # selected, but not the one clicked
+    index = card_index(home, "Inbox - Outlook")
+    outlook = home.grid.model_.data(index, ROW_ROLE).item.entry.id
+    rect = home.grid.visualRect(index)
+    delegate, viewport = home.grid.delegate, home.grid.viewport()
+    trash = delegate.trash_rect(rect).center().toPoint()
+    assert not delegate.trash_rect(rect).intersects(delegate.copy_rect(rect))
+    QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, rect.center())
+    QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, trash)  # a drag that ends on it
+    QApplication.processEvents()
+    assert moved == []
+    QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, trash)
+    QApplication.processEvents()
+    assert moved == [outlook]
+    assert titles(home) == ["Sprint board", "Margin review.xlsx - Excel"]

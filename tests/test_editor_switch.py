@@ -2,7 +2,7 @@
 the editor that's open (its position, size, tool and panels stay put), the last few snips keep
 their undo history, and the Recent strip holds still with the open snip marked."""
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QImage, QKeySequence, QWheelEvent
+from PySide6.QtGui import QColor, QEnterEvent, QImage, QKeySequence, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from snipforge.editor.snip_switch import KEEP_UNDO_FOR
@@ -262,3 +262,181 @@ def test_step_numbers_and_select_all_steps_follow_the_snip_on_show(forge):  # no
     editor.panel.step_controls().select_all.click()
     assert len(editor.canvas.selected_annotations()) == 3  # the red snip's steps, not the green one's
     assert green_canvas.selected_annotations() == green_selection
+
+
+# --- the trash button on a Recent snip ----------------------------------------------------------
+def bin_for(app, monkeypatch) -> list:
+    """Snips go here instead of the real Recycle Bin."""
+    import shutil
+    moved = []
+
+    def move(entry):
+        shutil.rmtree(entry.path)
+        moved.append(entry.id)
+        return True
+    monkeypatch.setattr(app.library, "move_to_trash", move)
+    return moved
+
+
+def trash(editor, entry_id: str) -> None:
+    from PySide6.QtTest import QTest
+    QApplication.processEvents()  # a new thumb shows once the strip is laid out
+    thumb = editor.tray.thumb(entry_id)
+    QApplication.sendEvent(thumb, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
+    assert thumb.trash_button.isVisible()
+    QTest.mouseClick(thumb.trash_button, Qt.LeftButton)
+
+
+def test_a_recent_snips_trash_button_shows_only_under_the_pointer(forge):  # noqa: F811
+    editor = take(forge, "#ff0000")
+    thumb = editor.tray.thumb(editor.entry_id())
+    assert not thumb.trash_button.isVisible()
+    QApplication.sendEvent(thumb, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
+    assert thumb.trash_button.isVisible() and thumb.rect().contains(thumb.trash_button.geometry())
+    QApplication.sendEvent(thumb, QEvent(QEvent.Leave))
+    assert not thumb.trash_button.isVisible()
+
+
+def test_trashing_another_recent_snip_leaves_yours_on_show(forge, monkeypatch):  # noqa: F811
+    moved = bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00")
+    green, red = editor.tray.thumb_ids()
+    trash(editor, red)
+    assert moved == [red] and editor.entry_id() == green
+    assert editor.tray.thumb_ids() == [green] and editor.kept_snips() == [green]
+
+
+def test_trashing_the_snip_on_show_shows_the_next_one(forge, monkeypatch):  # noqa: F811
+    moved = bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00", "#0000ff")
+    blue, green, red = editor.tray.thumb_ids()
+    forge.open_entry(green)
+    drag(editor.canvas, "rect", (20, 20), (80, 60))  # unsaved markup goes with it
+    trash(editor, green)
+    assert editors(forge) == [editor] and editor.entry_id() == red  # the next older
+    trash(editor, red)
+    assert editor.entry_id() == blue  # none older: the next newer
+    assert moved == [green, red] and editor.tray.thumb_ids() == [blue]
+    assert not (forge.library.root / green).exists()  # not written again as it was left
+
+
+def test_trashing_the_only_snip_closes_the_editor(forge, monkeypatch):  # noqa: F811
+    moved = bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000")
+    red = editor.entry_id()
+    drag(editor.canvas, "rect", (20, 20), (80, 60))
+    trash(editor, red)
+    assert editors(forge) == [] and moved == [red]
+
+
+def test_a_snip_that_cant_be_trashed_stays_as_it_was(forge, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(forge.library, "move_to_trash", lambda entry: False)
+    editor = take(forge, "#ff0000", "#00ff00")
+    shown, before = editor.entry_id(), editor.tray.thumb_ids()
+    drag(editor.canvas, "rect", (20, 20), (80, 60))
+    trash(editor, shown)
+    assert editor.entry_id() == shown and editor.tray.thumb_ids() == before
+    assert "Couldn't move" in editor.statusBar().currentMessage()
+    assert editor._current.dirty and editor._autosave.isActive()  # its markup still saves
+
+
+def test_trashing_from_recent_updates_an_open_library(forge, monkeypatch):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00")
+    green, red = editor.tray.thumb_ids()
+    forge.show_home()
+    trash(editor, red)
+    assert [i.entry.id for i in forge._home._items] == [green]
+
+
+# --- snips trashed in the Library while an editor has them --------------------------------------
+def two_editors(app):
+    """One editor with red and blue (on show), and the one new snips go to, with green."""
+    from PySide6.QtWidgets import QDialog
+    first = take(app, "#ff0000", "#0000ff")
+    dialog = QDialog(first)
+    dialog.setModal(True)
+    dialog.show()
+    QApplication.processEvents()
+    app._on_captured(snip("#00ff00"))
+    dialog.close()
+    (second,) = [w for w in editors(app) if w is not first]
+    return first, second
+
+
+def test_trashing_the_open_snip_in_the_library_moves_the_editor_on(forge, monkeypatch):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00", "#0000ff")
+    blue, green, red = editor.tray.thumb_ids()
+    drag(editor.canvas, "rect", (20, 20), (80, 60))
+    forge.show_home()
+    editor.showMinimized()
+    raised = []
+    monkeypatch.setattr(forge, "_bring_to_front", raised.append)
+    forge._home._trash([blue])
+    assert editor.entry_id() == green and editor.tray.thumb_ids() == [green, red]
+    assert raised == [] and editor.isMinimized()  # the Library stays in front
+    assert not editor._autosave.isActive() and not (forge.library.root / blue).exists()
+
+
+def test_trashing_several_skips_to_the_first_one_left(forge, monkeypatch):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00", "#0000ff")
+    blue, green, red = editor.tray.thumb_ids()
+    forge.show_home()
+    forge._home._trash([blue, green])
+    assert editor.entry_id() == red and editor.kept_snips() == [red] and editor.tray.thumb_ids() == [red]
+
+
+def test_trashing_every_snip_in_the_library_closes_the_editor(forge, monkeypatch):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00")
+    ids = editor.tray.thumb_ids()
+    drag(editor.canvas, "rect", (20, 20), (80, 60))
+    forge.show_home()
+    forge._home._trash(ids)
+    assert editors(forge) == [] and forge._home.isVisible()
+    assert not any((forge.library.root / i).exists() for i in ids)
+
+
+def test_trashing_a_snip_not_on_show_only_updates_recent(forge, monkeypatch):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00")
+    green, red = editor.tray.thumb_ids()
+    canvas = editor.canvas
+    forge.show_home()
+    forge._home._trash([red])
+    assert editor.canvas is canvas and editor.entry_id() == green
+    assert editor.tray.thumb_ids() == [green] and editor.kept_snips() == [green]
+
+
+def test_a_snip_the_library_cant_trash_stays_in_the_editor(forge, monkeypatch, no_dialogs):  # noqa: F811
+    monkeypatch.setattr(forge.library, "move_to_trash", lambda entry: False)
+    editor = take(forge, "#ff0000", "#00ff00")
+    shown = editor.entry_id()
+    drag(editor.canvas, "rect", (20, 20), (80, 60))
+    forge.show_home()
+    forge._home._trash([shown])
+    assert editor.entry_id() == shown and editor._current.dirty and editor._autosave.isActive()
+
+
+def test_with_two_editors_only_the_one_showing_it_changes(forge, monkeypatch):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    first, second = two_editors(forge)
+    blue, green = first.entry_id(), second.entry_id()
+    (red,) = [i for i in first.kept_snips() if i != blue]
+    trash(first, blue)  # from Recent
+    assert first.entry_id() == red and second.entry_id() == green
+    forge.show_home()
+    forge._home._trash([red])  # only green is left, and the other editor has it
+    assert editors(forge) == [second] and second.entry_id() == green
+
+
+def test_a_snip_that_cant_be_read_is_passed_over(forge, monkeypatch, no_dialogs):  # noqa: F811
+    bin_for(forge, monkeypatch)
+    editor = take(forge, "#ff0000", "#00ff00", "#0000ff")
+    blue, green, red = editor.tray.thumb_ids()
+    editor._forget_snip(green)  # not kept: read from the Library
+    (forge.library.root / green / "document.json").write_text("{broken", encoding="utf-8")
+    trash(editor, blue)
+    assert editor.entry_id() == red and len(editors(forge)) == 1

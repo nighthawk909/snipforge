@@ -236,10 +236,12 @@ class _ThumbJob(QRunnable):
 class CardDelegate(QStyledItemDelegate):
     favorite_clicked = Signal(str)
     copy_clicked = Signal(str)
+    trash_clicked = Signal(str)
 
     def __init__(self, view: QListView) -> None:
         super().__init__(view)
         self._view = view
+        self._trash_pressed: str | None = None  # the snip whose trash button the mouse went down on
         self._thumbs: OrderedDict[tuple, QPixmap] = OrderedDict()
         self._loading: set[tuple] = set()
         self._failed: set[tuple] = set()  # videos that couldn't be read: not opened again until they change
@@ -273,6 +275,9 @@ class CardDelegate(QStyledItemDelegate):
     def copy_rect(self, cell) -> QRectF:
         card = self.card_rect(cell)
         return QRectF(card.right() - 40, card.top() + 8, 32, 32)
+
+    def trash_rect(self, cell) -> QRectF:
+        return self.copy_rect(cell).translated(-36, 0)
 
     # ------------------------------------------------------------------ painting
     def paint(self, p: QPainter, option, index) -> None:
@@ -352,11 +357,11 @@ class CardDelegate(QStyledItemDelegate):
         p.drawPolygon(_star(star))
 
         if hovered:
-            chip = self.copy_rect(option.rect)
-            p.setPen(QPen(QColor(pal.border), 1))
-            p.setBrush(QColor(pal.surface))
-            p.drawRoundedRect(chip, 8, 8)
-            icon("copy").paint(p, chip.adjusted(7, 7, -7, -7).toRect())
+            for name, chip in (("copy", self.copy_rect(option.rect)), ("trash", self.trash_rect(option.rect))):
+                p.setPen(QPen(QColor(pal.border), 1))
+                p.setBrush(QColor(pal.surface))
+                p.drawRoundedRect(chip, 8, 8)
+                icon(name).paint(p, chip.adjusted(7, 7, -7, -7).toRect())
 
         if selected or (option.state & QStyle.State_HasFocus and self._view.hasFocus()):
             p.setPen(QPen(QColor(t.accent.fill), 2))
@@ -441,10 +446,20 @@ class CardDelegate(QStyledItemDelegate):
 
     # ------------------------------------------------------------------ clicks
     def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802 - Qt API
-        if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+        if event.type() == QEvent.MouseButtonPress:
+            row = index.data(ROW_ROLE)
+            on_trash = (event.button() == Qt.LeftButton and row is not None and not row.is_header
+                        and self.trash_rect(option.rect).contains(event.position()))
+            self._trash_pressed = row.item.entry.id if on_trash else None
+        elif event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            pressed, self._trash_pressed = self._trash_pressed, None
             row = index.data(ROW_ROLE)
             if row is not None and not row.is_header:
                 pos = event.position()
+                if self.trash_rect(option.rect).contains(pos):
+                    if pressed == row.item.entry.id:  # not a drag that happened to end here
+                        self.trash_clicked.emit(pressed)
+                    return True
                 if self.star_rect(option.rect).contains(pos):
                     self.favorite_clicked.emit(row.item.entry.id)
                     return True

@@ -253,6 +253,8 @@ QScrollArea#TrayThumbs, QScrollArea#TrayThumbs > QWidget > QWidget {{ background
 #Thumb {{ background: {p.surface2}; border: 1px solid {p.border}; border-radius: 6px; padding: 2px; }}
 #Thumb:hover {{ border-color: {a.fill}; }}
 #Thumb:checked {{ border: 2px solid {a.fill}; padding: 1px; }}
+QToolButton#ThumbTrash {{ background: {p.surface}; border: 1px solid {p.border}; border-radius: 5px; padding: 0; }}
+QToolButton#ThumbTrash:hover {{ background: {p.hover}; border-color: {p.danger}; }}
 QToolButton#StripArrow {{ background: transparent; border: none; color: {p.text2}; padding: 0 2px; }}
 QToolButton#StripArrow:hover {{ color: {a.text}; }}
 #ZoomLabel {{ color: {h.text2}; }}

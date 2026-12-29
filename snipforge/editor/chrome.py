@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from .. import theme
 from ..icons import icon
-from ..wording import keys, redo_keys
+from ..wording import keys, redo_keys, trash
 
 ZOOM_STEP = 1.25
 RECENT_COUNT = 10
@@ -182,6 +182,32 @@ class CommandBar(QWidget):
         self.theme_button.setAccessibleName(tip)
 
 
+class Thumb(QToolButton):
+    """A Recent snip, with a trash button in its corner while the pointer is over it."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("Thumb")
+        self.trash_button = QToolButton(self)
+        self.trash_button.setObjectName("ThumbTrash")
+        self.trash_button.setIconSize(QSize(12, 12))
+        self.trash_button.setFixedSize(20, 20)
+        self.trash_button.setCursor(Qt.ArrowCursor)
+        self.trash_button.setFocusPolicy(Qt.NoFocus)  # only there for the pointer; the Library has Delete
+        self.trash_button.setToolTip(f"Move to {trash()}")
+        self.trash_button.hide()
+
+    def enterEvent(self, e) -> None:  # noqa: N802 - Qt API
+        self.trash_button.setIcon(icon("trash"))  # in the theme of the moment
+        self.trash_button.move(self.width() - self.trash_button.width() - 3, 3)
+        self.trash_button.show()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802 - Qt API
+        self.trash_button.hide()
+        super().leaveEvent(e)
+
+
 class ThumbStrip(QScrollArea):
     """The Recent snips, in a row that the mouse wheel scrolls sideways."""
 
@@ -196,6 +222,7 @@ class Tray(QWidget):
     """Recent snips on the left; status messages, image size and save state on the right."""
 
     open_entry = Signal(str)
+    trash_entry = Signal(str)
     open_library = Signal()
 
     def __init__(self, parent=None) -> None:
@@ -285,8 +312,7 @@ class Tray(QWidget):
         self._by_id = {}
         self._label.setVisible(bool(entries))
         for entry in entries:
-            thumb = QToolButton()
-            thumb.setObjectName("Thumb")
+            thumb = Thumb()
             thumb.setCheckable(True)
             self._set_picture(thumb, entry)
             thumb.setIconSize(QSize(56, 34))
@@ -295,6 +321,8 @@ class Tray(QWidget):
             thumb.setAccessibleName(f"Snip from {when}")
             thumb.setFocusPolicy(Qt.TabFocus)
             thumb.clicked.connect(lambda _=False, i=entry.id: self._picked(i))
+            thumb.trash_button.setAccessibleName(f"Move the snip from {when} to the {trash()}")
+            thumb.trash_button.clicked.connect(lambda _=False, i=entry.id: self.trash_entry.emit(i))
             self._thumbs.insertWidget(self._thumbs.count() - 1, thumb)
             self._by_id[entry.id] = thumb
         bar.setValue(keep)
@@ -328,7 +356,7 @@ class Tray(QWidget):
     def thumb_ids(self) -> list[str]:
         return list(self._by_id)
 
-    def thumb(self, entry_id: str) -> QToolButton:
+    def thumb(self, entry_id: str) -> Thumb:
         return self._by_id[entry_id]
 
     def current_id(self) -> str | None:

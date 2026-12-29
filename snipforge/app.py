@@ -287,7 +287,8 @@ class SnipForgeApp:
     def show_home(self) -> None:
         if self._home is None:
             self._home = HomeWindow(self.library, self.capture, self.open_entry, indexer=self.indexer,
-                                    on_settings=self.show_settings, on_combine=self.combine)
+                                    on_settings=self.show_settings, on_combine=self.combine,
+                                    on_trashed=self._snips_gone)
         if self._home.isVisible():
             self._home.refresh()  # already open: pick up anything new (opening it refreshes by itself)
         self._home.showNormal()
@@ -562,7 +563,7 @@ class SnipForgeApp:
                               on_open_entry=self.open_entry, on_pin=self.pin, autosave=autosave,
                               on_open_library=self.show_home,
                               on_combine=lambda entry_id, window: self.combine([entry_id], window),
-                              on_left_snip=self._snip_left)
+                              on_left_snip=self._snip_left, on_trashed_snip=self._snip_trashed)
         self._track(editor)
         editor.show()
         self._bring_to_front(editor)
@@ -580,6 +581,21 @@ class SnipForgeApp:
         self.indexer.index(entry, again=True)
         if self._home is not None and self._home.isVisible():
             self._home.update_entry(entry.id)
+
+    def _snip_trashed(self, entry_id: str) -> None:
+        """An editor moved a snip to the Recycle Bin: the editors and an open Library stop showing it."""
+        self._snips_gone([entry_id])
+        if self._home is not None and self._home.isVisible():
+            self._home.update_entry(entry_id)
+
+    def _snips_gone(self, entry_ids: list[str]) -> None:
+        """Snips went to the Recycle Bin: no editor goes on showing them, or saving to them."""
+        from .editor.window import EditorWindow
+
+        editors = [w for w in self._windows if isinstance(w, EditorWindow)]
+        for editor in editors:
+            elsewhere = {i for w in editors if w is not editor for i in w.kept_snips()}
+            editor.snips_gone(entry_ids, elsewhere)
 
     def pin(self, image: QImage) -> None:
         window = PinWindow(image, QPoint(*self._pin_position()))
